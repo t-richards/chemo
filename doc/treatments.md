@@ -160,7 +160,7 @@ Quiet the sounds Windows makes on its own.
 
 ### Turn off system sounds
 
-Switches to the No Sounds scheme and turns off the startup sound, so Windows stops making noise for notifications, errors, and other events. Alarms, calls, music, and videos still play sound.
+Switches to the No Sounds scheme and turns off notification sounds and the startup sound, so Windows stops making noise for notifications, errors, and other events. Alarms, calls, music, and videos still play sound.
 
 ### Don't lower other sounds during calls
 

@@ -5,17 +5,23 @@ namespace Chemo.Treatment.Sound
 {
     internal sealed class DisableSystemSounds : SettingsTreatment
     {
+        private const string NotificationSettings = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
+
         public override string Name => "Turn off system sounds";
 
         public override string Description =>
-            "Switches to the No Sounds scheme and turns off the startup sound, so Windows stops making noise for " +
-            "notifications, errors, and other events. Alarms, calls, music, and videos still play sound.";
+            "Switches to the No Sounds scheme and turns off notification sounds and the startup sound, so Windows " +
+            "stops making noise for notifications, errors, and other events. Alarms, calls, music, and videos still play sound.";
 
         protected override IEnumerable<ISetting> Settings()
         {
             return
             [
                 new NoSoundsScheme(),
+
+                // Settings > System > Notifications > "Allow notifications to play sounds". The sound scheme
+                // doesn't cover toast notifications, which is why No Sounds on its own can still be noisy.
+                new RegistryValue(NotificationSettings, "NOC_GLOBAL_SETTING_ALLOW_NOTIFICATION_SOUND", 0),
 
                 // Unchecking "Play Windows Startup sound" in the Sound control panel sets both of these.
                 new RegistryValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI\BootAnimation", "DisableStartupSound", 1),
@@ -24,14 +30,22 @@ namespace Chemo.Treatment.Sound
         }
 
         /// <summary>
-        /// Windows plays the sound in each event's .Current key. Choosing a scheme in the Sound control panel
-        /// copies the scheme's sound into .Current for every event the scheme has an entry for, and leaves other
-        /// events, like alarms and ringtones, alone. This does the same for the No Sounds scheme, .None.
+        /// Selects the built-in No Sounds scheme (.None), matching what the Sound control panel does: it sets the
+        /// active scheme to .None and clears .Current (and writes an empty .None entry) for every event shown in the
+        /// control panel, leaving events marked ExcludeFromCPL (such as alarms and ringtones) alone.
         /// </summary>
-        private sealed class NoSoundsScheme : ISetting
+        internal sealed class NoSoundsScheme : ISetting
         {
-            private const string Schemes = @"AppEvents\Schemes";
             private const string Scheme = ".None";
+
+            private readonly string appEvents;
+            private string Schemes => appEvents + @"\Schemes";
+            private string EventLabels => appEvents + @"\EventLabels";
+
+            public NoSoundsScheme(string appEvents = "AppEvents")
+            {
+                this.appEvents = appEvents;
+            }
 
             public bool IsApplied()
             {
@@ -42,7 +56,7 @@ namespace Chemo.Treatment.Sound
                         return true;
                     }
 
-                    // The scheme is a key name and the sounds are file paths, so neither is case-sensitive.
+                    // The scheme is a key name, so it isn't case-sensitive.
                     if (!string.Equals(schemes.GetValue("") as string, Scheme, StringComparison.OrdinalIgnoreCase))
                     {
                         return false;
@@ -53,7 +67,7 @@ namespace Chemo.Treatment.Sound
                 {
                     using (eventKey)
                     {
-                        if (!string.Equals(Sound(eventKey, ".Current"), Sound(eventKey, Scheme), StringComparison.OrdinalIgnoreCase))
+                        if (Sound(eventKey, ".Current").Length != 0 || Sound(eventKey, Scheme).Length != 0)
                         {
                             return false;
                         }
@@ -70,9 +84,12 @@ namespace Chemo.Treatment.Sound
                 foreach (RegistryKey eventKey in SchemeEvents(writable: true))
                 {
                     using (eventKey)
-                    using (RegistryKey current = eventKey.CreateSubKey(".Current"))
                     {
-                        current.SetValue("", Sound(eventKey, Scheme), RegistryValueKind.String);
+                        using RegistryKey none = eventKey.CreateSubKey(Scheme);
+                        none.SetValue("", "", RegistryValueKind.String);
+
+                        using RegistryKey current = eventKey.CreateSubKey(".Current");
+                        current.SetValue("", "", RegistryValueKind.String);
                     }
                 }
             }
@@ -84,10 +101,10 @@ namespace Chemo.Treatment.Sound
             }
 
             /// <summary>
-            /// Opens AppEvents\Schemes\Apps\{app}\{event} for each event the scheme has an entry for. The caller
-            /// disposes the keys.
+            /// Opens AppEvents\Schemes\Apps\{app}\{event} for each event shown in the Sound control panel, skipping
+            /// events excluded from it via EventLabels\{event}\ExcludeFromCPL. The caller disposes the keys.
             /// </summary>
-            private static IEnumerable<RegistryKey> SchemeEvents(bool writable)
+            private IEnumerable<RegistryKey> SchemeEvents(bool writable)
             {
                 using RegistryKey apps = Registry.CurrentUser.OpenSubKey(Schemes + @"\Apps");
                 if (apps == null)
@@ -95,27 +112,41 @@ namespace Chemo.Treatment.Sound
                     yield break;
                 }
 
+                using RegistryKey labels = Registry.CurrentUser.OpenSubKey(EventLabels);
+
                 foreach (string app in apps.GetSubKeyNames())
                 {
                     using RegistryKey appKey = apps.OpenSubKey(app);
+                    if (appKey == null)
+                    {
+                        continue;
+                    }
+
                     foreach (string eventName in appKey.GetSubKeyNames())
                     {
-                        RegistryKey eventKey = appKey.OpenSubKey(eventName, writable);
-                        if (eventKey == null)
+                        if (IsExcludedFromControlPanel(labels, eventName))
                         {
                             continue;
                         }
 
-                        if (eventKey.GetSubKeyNames().Contains(Scheme, StringComparer.OrdinalIgnoreCase))
+                        RegistryKey eventKey = appKey.OpenSubKey(eventName, writable);
+                        if (eventKey != null)
                         {
                             yield return eventKey;
                         }
-                        else
-                        {
-                            eventKey.Dispose();
-                        }
                     }
                 }
+            }
+
+            private static bool IsExcludedFromControlPanel(RegistryKey labels, string eventName)
+            {
+                if (labels == null)
+                {
+                    return false;
+                }
+
+                using RegistryKey label = labels.OpenSubKey(eventName);
+                return label?.GetValue("ExcludeFromCPL") is int exclude && exclude != 0;
             }
 
             public override string ToString()

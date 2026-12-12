@@ -5,8 +5,10 @@ namespace Chemo.Data
         // Pre-installed apps on a typical Windows 11 Pro install that are ads, upsells, or discontinued.
         // Built-in utilities (Calculator, Clock, Camera, Media Player, Photos, Snipping Tool, etc.) and
         // anything other apps depend on (App Installer, Store, Xbox identity, codecs) are deliberately kept.
-        private static readonly HashSet<string> AppsToRemove = new(StringComparer.OrdinalIgnoreCase)
-        {
+        private static readonly HashSet<string> AppsToRemove =
+        [
+            with(StringComparer.OrdinalIgnoreCase),
+
             // Bing & MSN content
             "Microsoft.BingNews",                       // News
             "Microsoft.BingSearch",                     // Bing Search
@@ -30,7 +32,7 @@ namespace Chemo.Data
             "Microsoft.Windows.DevHome",                // Dev Home
             "Microsoft.windowscommunicationsapps",      // Mail and Calendar
             "Microsoft.WindowsMaps",                    // Maps
-        };
+        ];
 
         public static bool ShouldRemove(string packageName)
         {
