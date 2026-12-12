@@ -27,8 +27,15 @@ namespace Chemo.Controls
         protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
         {
             // The standard check mark is a black image, so draw the icon font's check mark in the text color instead.
-            using Bitmap checkMark = FluentIcons.DrawGlyph(FluentIcons.CheckMarkGlyph, e.ImageRectangle.Width, DarkTheme.Text);
-            e.Graphics.DrawImage(checkMark, e.ImageRectangle.Location);
+            using Bitmap? checkMark = FluentIcons.DrawGlyph(FluentIcons.CheckMarkGlyph, e.ImageRectangle.Width, DarkTheme.Text);
+            if (checkMark is not null)
+            {
+                e.Graphics.DrawImage(checkMark, e.ImageRectangle.Location);
+            }
+            else
+            {
+                base.OnRenderItemCheck(e);
+            }
         }
 
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
